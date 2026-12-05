@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>CoinValue: U.S. Coin Edition - Collector's Estimator</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "@google/genai": "https://esm.run/@google/genai" } }
+  </script>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0F172A">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-icon">🪙</span>
+      <div class="brand-titles">
+        <h1>CoinValue: U.S. Coin Edition <span style="font-size: 0.75rem; color: #F59E0B; font-weight: 500;">(Prototype Version Number 3)</span></h1>
+        <span class="brand-subtitle">An AI-Powered Estimator</span>
+      </div>
+    </div>
+    <div class="header-actions" style="display: flex; gap: 8px; margin-top: 8px;">
+      <button id="btn-nav-scan" class="btn btn-primary" style="padding: 6px 12px; font-size: 0.8rem;">📷 Scan Coin</button>
+      <button id="btn-nav-vault" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem;">📁 My Vault (<span id="vault-count">0</span>)</button>
+    </div>
+    <div class="mandatory-notice" style="margin-top: 8px;">
+      <strong>NOTICE:</strong> Automated estimation only. Not an official appraisal. False positives and false negatives may occur. User must independently verify all results with a professional numismatist.
+    </div>
+  </header>
+  <main class="main-container">
+    <!-- CAPTURE VIEW -->
+    <section id="capture-view" class="view-state active">
+      <div class="viewfinder-container">
+        <div class="viewfinder-ring">
+          <div class="target-crosshair"></div>
+          <p id="viewfinder-prompt">Place U.S. Coin Flat Inside Ring</p>
+        </div>
+        <img id="image-preview" class="hidden" alt="Coin Preview">
+      </div>
+      <div class="instruction-box">
+        💡 <em>Place coin on a dark, flat, non-reflective background.</em>
+      </div>
+      <div class="controls-container">
+        <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
+        <input type="file" id="gallery-input" accept="image/*" class="hidden">
+        <button id="btn-snap" class="btn btn-primary"><span class="icon">📷</span> Take Coin Photo</button>
+        <button id="btn-gallery" class="btn btn-secondary">Upload Coin Photo</button>
+      </div>
+    </section>
+
+    <!-- RETAKE VIEW (WITH SMART SIDE RECOVERY) -->
+    <section id="retake-view" class="view-state hidden">
+      <div class="card card-warning">
+        <div class="card-icon">👋</div>
+        <h2>We want to help you get the best result!</h2>
+        <div id="retake-thumbnails" style="display: flex; justify-content: center; gap: 8px; margin-bottom: 8px;">
+          <img id="retake-thumb-1" class="thumb hidden" style="width: 48px; height: 48px;" alt="Scanned item 1">
+          <img id="retake-thumb-2" class="thumb hidden" style="width: 48px; height: 48px;" alt="Scanned item 2">
+        </div>
+        <p id="retake-reason">We couldn't quite read the details on this photo clearly enough.</p>
+        <small id="retake-diag-code" style="color: #64748B; font-size: 0.7rem; margin-top: 4px;">[REF: S-101]</small>
+        <button id="btn-retake-second" class="btn btn-primary hidden">Take Other Side Photo</button>
+        <button id="btn-retake" class="btn btn-secondary">Try Another Photo</button>
+      </div>
+    </section>
+
+    <!-- REVERSE PROMPT VIEW -->
+    <section id="reverse-prompt-view" class="view-state hidden">
+      <div class="card card-info">
+        <div class="card-icon">🔄</div>
+        <h2>Looking Great! Please Flip the Coin</h2>
+        <p id="reverse-prompt-msg">Front captured! For maximum accuracy, would you like to capture the reverse (back) side as well?</p>
+        <button id="btn-capture-back" class="btn btn-primary">Take Reverse Photo</button>
+        <button id="btn-skip-back" class="btn btn-secondary">Skip (Analyze Front Only)</button>
+      </div>
+    </section>
+
+    <!-- LOADING VIEW -->
+    <section id="loading-view" class="view-state hidden">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <h3>Evaluating U.S. Coin...</h3>
+      </div>
+    </section>
+
+    <!-- REPORT VIEW -->
+    <section id="report-view" class="view-state hidden">
+      <div class="report-card">
+        <div class="coin-header">
+          <div class="coin-thumbnails">
+            <img id="thumb-front" class="thumb" alt="Front">
+            <img id="thumb-back" class="thumb hidden" alt="Back">
+          </div>
+          <div>
+            <h2 id="res-coin-name">Coin Identified</h2>
+            <div class="badge-row">
+              <span id="res-rarity-badge" class="badge">Face Value</span>
+              <button id="btn-info-modal" class="info-btn" title="Guide">ℹ️</button>
+            </div>
+          </div>
+        </div>
+        
+        <div id="replica-warning-container" class="hidden" style="background-color: rgba(239, 68, 68, 0.15); border-left: 3px solid #EF4444; padding: 10px; border-radius: 0 4px 4px 0; font-size: 0.8rem; color: #FCA5A5;">
+          <strong>⚠️ WARNING:</strong> Possible replica or novelty item. Consult a professional numismatist to confirm authenticity.
+        </div>
+
+        <div class="value-box">
+          <span class="value-label">Estimated Market Range (Loose / Ungraded):</span>
+          <div id="res-price-range" class="value-amount">$0.00</div>
+          <small id="res-asterisk-note" class="value-sub" style="color: #F59E0B;"></small>
+        </div>
+
+        <!-- REAL GOLD & SILVER VALUE BOX (LAYMAN LABELS) -->
+        <div id="precious-metal-container" class="precious-metal-box hidden">
+          <div class="metal-box-header">
+            <span>🪙 Real Gold & Silver Value</span>
+            <small style="color: #94A3B8;">Based on Today's Metal Prices</small>
+          </div>
+          <div class="metal-grid">
+            <div class="metal-item">
+              <span class="metal-sub-label">Estimated Metal Value Alone:</span>
+              <span id="res-melt-value" class="metal-sub-val" style="color: #10B981;">$0.00</span>
+            </div>
+            <div class="metal-item">
+              <span class="metal-sub-label">Added Collector Value:</span>
+              <span id="res-collector-premium" class="metal-sub-val" style="color: #F59E0B;">+$0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="specs-grid">
+          <div class="spec-item"><span class="spec-label">Year:</span><span id="res-year" class="spec-val">N/A</span></div>
+          <div class="spec-item"><span class="spec-label">Mint:</span><span id="res-mint" class="spec-val">N/A</span></div>
+          <div class="spec-item"><span class="spec-label">Grade:</span><span id="res-grade" class="spec-val">N/A</span></div>
+          <div class="spec-item"><span class="spec-label">Metal:</span><span id="res-metal" class="spec-val">N/A</span></div>
+          <div class="spec-item"><span class="spec-label">Mintage:</span><span id="res-mintage" class="spec-val">N/A</span></div>
+          <div class="spec-item"><span class="spec-label">Est. Survivors:</span><span id="res-survivors" class="spec-val">N/A</span></div>
+        </div>
+        <div class="reasoning-section">
+          <h3>Why This Valuation?</h3>
+          <ul id="res-reasoning-list" style="padding-left: 18px; font-size: 0.8rem; color: #CBD5E1;"></ul>
+        </div>
+        <div id="ai-note-container" class="reasoning-section hidden">
+          <h3>Educational Note:</h3>
+          <p id="res-ai-note"></p>
+        </div>
+
+        <!-- VAULT NOTE INPUT & SAVE BUTTON -->
+        <div class="reasoning-section" style="display: flex; flex-direction: column; gap: 8px;">
+          <h3>Personal Vault Note (Max 20 chars):</h3>
+          <input type="text" id="vault-user-note" maxlength="20" placeholder="e.g. Top drawer, sell next year" style="padding: 10px; border-radius: 8px; border: 1px solid #334155; background-color: #0F172A; color: #F8FAFC; font-size: 0.9rem;">
+          <button id="btn-save-vault" class="btn btn-primary full-width" style="background-color: #10B981; color: #F8FAFC;">💾 Save to My Vault</button>
+        </div>
+
+        <button id="btn-back-to-vault" class="btn btn-secondary full-width hidden">⬅️ Back to My Vault</button>
+        <button id="btn-reset" class="btn btn-secondary full-width">Scan Next Coin</button>
+      </div>
+    </section>
+
+    <!-- VAULT LIST VIEW -->
+    <section id="vault-view" class="view-state hidden">
+      <div class="report-card">
+        <div style="background-color: rgba(245, 158, 11, 0.12); border-left: 3px solid #F59E0B; padding: 10px; font-size: 0.78rem; color: #E2E8F0; border-radius: 0 4px 4px 0;">
+          💡 <strong>Storage Notice:</strong> Your Vault is saved securely on this device. Note: If you clear your browser history or site data, your saved coins will be cleared. (Cloud sync coming in V5!)
+        </div>
+
+        <!-- VAULT FINANCIAL PORTFOLIO SUMMARY -->
+        <div class="portfolio-summary-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="font-size: 0.8rem; font-weight: 700; color: #F59E0B; text-transform: uppercase; letter-spacing: 0.5px;">Portfolio Total</span>
+            <span id="vault-total-coins-badge" style="background-color: #334155; color: #F8FAFC; font-size: 0.72rem; padding: 2px 8px; border-radius: 6px;">0 Coins</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div style="background-color: #0F172A; padding: 8px 10px; border-radius: 8px; border: 1px solid #334155;">
+              <small style="font-size: 0.68rem; color: #94A3B8; display: block;">Est. Collection Range</small>
+              <strong id="vault-total-market-range" style="font-size: 0.95rem; color: #10B981;">$0.00</strong>
+            </div>
+            <div style="background-color: #0F172A; padding: 8px 10px; border-radius: 8px; border: 1px solid #334155;">
+              <small style="font-size: 0.68rem; color: #94A3B8; display: block;">Precious Metal Floor</small>
+              <strong id="vault-total-bullion-floor" style="font-size: 0.95rem; color: #F59E0B;">$0.00</strong>
+            </div>
+          </div>
+        </div>
+
+        <h2>📁 My Saved Vault</h2>
+        <div id="vault-items-container" style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px;">
+          <!-- Dynamically populated saved coins -->
+        </div>
+        <button id="btn-back-to-scan" class="btn btn-primary full-width" style="margin-top: 10px;">Back to Scanner</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="info-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>CoinValue Category Guide</h3>
+      <ul>
+        <li><strong>Face Value:</strong> U.S. coins commonly spent as currency.</li>
+        <li><strong>Worth More Than Face Value:</strong> Silver, gold, or minor numismatic premium.</li>
+        <li><strong>Potential High Collector Value:</strong> Key dates or rare varieties.</li>
+        <li><strong>Collector Grade:</strong> Pristine, uncirculated specimens.</li>
+      </ul>
+      <button id="btn-close-modal" class="btn btn-primary full-width">Got It</button>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
